@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Helmet } from 'react-helmet-async'
 import { transcribeAudio } from '../api/stt'
+import * as Sentry from '@sentry/react'
 import { getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
+import { getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_STEPS } from '../utils/recordingErrors'
 import ReviewsSection from './ReviewsSection'
 
 const MAINTENANCE_MODE = false
@@ -68,6 +70,8 @@ export default function LandingPage() {
   const [demoLoading, setDemoLoading] = useState(false)
   const [demoError, setDemoError] = useState<string | null>(null)
   const [demoMicWarning, setDemoMicWarning] = useState<string | null>(null)
+  // Message neutre (gris), par exemple après une annulation de la fenêtre de partage
+  const [demoNotice, setDemoNotice] = useState<string | null>(null)
   const [demoUnsupportedReason] = useState(getDictaphoneUnsupportedReason)
   const [showDemoGate, setShowDemoGate] = useState(false)
 
@@ -107,6 +111,7 @@ export default function LandingPage() {
 
   async function startDemoRecording() {
     setDemoError(null)
+    setDemoNotice(null)
     setDemoMicWarning(null)
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
@@ -117,7 +122,7 @@ export default function LandingPage() {
 
       if (displayStream.getAudioTracks().length === 0) {
         displayStream.getTracks().forEach((t) => t.stop())
-        setDemoError("Aucun audio détecté. Repartagez en sélectionnant un onglet et en cochant « Partager l'audio de l'onglet ».")
+        setDemoError(NO_AUDIO_SHARED_MESSAGE)
         return
       }
 
@@ -165,7 +170,16 @@ export default function LandingPage() {
         if (localElapsed >= DEMO_MAX_MINUTES * 60) stopDemoRecording()
       }, 1000)
     } catch (err) {
-      setDemoError(err instanceof Error ? err.message : "Impossible de démarrer l'enregistrement")
+      const startError = getRecordingStartError(err)
+      if (startError.kind === 'cancelled') {
+        setDemoNotice(startError.message)
+        return
+      }
+      if (startError.kind === 'other') {
+        console.error("Démarrage de l'enregistrement impossible (démo)", err)
+        Sentry.captureException(err)
+      }
+      setDemoError(startError.message)
     }
   }
 
@@ -325,9 +339,11 @@ export default function LandingPage() {
               <div style={{ fontWeight: 700, fontSize: '16px', color: '#fff', marginBottom: '6px' }}>
                 Démarrer l'enregistrement
               </div>
-              <div style={{ fontSize: '14px', color: '#9ca3af', fontWeight: 500, marginBottom: '18px' }}>
-                Partagez l'onglet de votre réunion en cochant « Partager l'audio de l'onglet »
-              </div>
+              <ol style={{ display: 'inline-block', textAlign: 'left', fontSize: '14px', color: '#9ca3af', fontWeight: 500, margin: '0 0 18px', paddingLeft: '20px', lineHeight: 1.6 }}>
+                {RECORDING_STEPS.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
               <button
                 onClick={startDemoRecording}
                 style={{ padding: '13px 26px', borderRadius: '12px', border: 'none', fontFamily: "'Manrope', sans-serif", fontSize: '15px', fontWeight: 700, cursor: 'pointer', background: '#10b981', color: '#fff', boxShadow: '0 8px 24px rgba(16,185,129,0.4)' }}
@@ -389,6 +405,12 @@ export default function LandingPage() {
           {demoMicWarning && (
             <div style={{ marginTop: '14px', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', color: '#fbbf24', padding: '12px 16px', borderRadius: '12px', fontSize: '14px', fontWeight: 500 }}>
               {demoMicWarning}
+            </div>
+          )}
+
+          {demoNotice && (
+            <div style={{ marginTop: '14px', color: '#9ca3af', fontSize: '14px', fontWeight: 500, textAlign: 'center' }}>
+              {demoNotice}
             </div>
           )}
 

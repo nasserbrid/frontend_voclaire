@@ -1,0 +1,58 @@
+// Textes et messages d'erreur du dictaphone (espace de travail + démo de la landing).
+// Règle : on n'affiche jamais le message technique du navigateur à l'utilisateur.
+
+// Aide affichée sous « Démarrer l'enregistrement ».
+// On ne cite pas le libellé exact de la case à cocher : il change selon la version de Chrome/Edge.
+export const RECORDING_STEPS: string[] = [
+  "Cliquez sur Démarrer.",
+  "Choisissez l'onglet de votre réunion.",
+  'Activez le son, puis cliquez sur Partager.',
+]
+
+// Partage validé mais sans piste audio (son non activé dans la fenêtre de partage).
+export const NO_AUDIO_SHARED_MESSAGE =
+  "Le son n'a pas été partagé. Recommencez et activez le son avant de cliquer sur Partager."
+
+// cancelled   : l'utilisateur a fermé ou annulé la fenêtre de partage → message neutre, pas d'erreur
+// unsupported : navigateur incapable de capturer l'audio
+// other       : tout le reste → message générique, l'erreur technique part dans la console et Sentry
+export type RecordingStartErrorKind = 'cancelled' | 'unsupported' | 'other'
+
+export interface RecordingStartError {
+  kind: RecordingStartErrorKind
+  message: string
+}
+
+function getErrorName(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'name' in err && typeof err.name === 'string') {
+    return err.name
+  }
+  return ''
+}
+
+export function getRecordingStartError(err: unknown): RecordingStartError {
+  const name = getErrorName(err)
+
+  // Chrome/Edge renvoient NotAllowedError (« Permission denied by user ») quand on annule,
+  // d'autres navigateurs renvoient AbortError.
+  if (name === 'NotAllowedError' || name === 'AbortError') {
+    return {
+      kind: 'cancelled',
+      message: 'Enregistrement annulé. Vous pouvez recommencer quand vous voulez.',
+    }
+  }
+
+  const displayMediaMissing =
+    typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia
+  if (name === 'NotSupportedError' || displayMediaMissing) {
+    return {
+      kind: 'unsupported',
+      message: "L'enregistrement fonctionne avec Chrome ou Edge sur ordinateur.",
+    }
+  }
+
+  return {
+    kind: 'other',
+    message: "L'enregistrement n'a pas pu démarrer. Réessayez.",
+  }
+}
