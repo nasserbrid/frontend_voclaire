@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { transcribeAudio, pollTranscription } from '../api/transcriptions'
 import * as Sentry from '@sentry/react'
 import { getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
-import { getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_STEPS } from '../utils/recordingErrors'
+import { getLimitReachedMessage, getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_STEPS } from '../utils/recordingErrors'
 import type { TranscriptionOut } from '../types/transcription'
 
 interface DictaphoneProps {
@@ -30,7 +30,7 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [micWarning, setMicWarning] = useState<string | null>(null)
-  // Message neutre (gris), par exemple après une annulation de la fenêtre de partage
+  // Message neutre (gris) : annulation de la fenêtre de partage, ou arrêt à la durée maximale
   const [notice, setNotice] = useState<string | null>(null)
   const [unsupportedReason] = useState(getDictaphoneUnsupportedReason)
   const [transcript, setTranscript] = useState<string | null>(null)
@@ -107,7 +107,10 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
     if (startedAtRef.current === null) return
     const seconds = getElapsedSeconds()
     setElapsed(seconds)
-    if (seconds >= stopAtSeconds) stopRecording()
+    if (seconds >= stopAtSeconds) {
+      stopRecording()
+      setNotice(getLimitReachedMessage(formatLimit(maxSeconds)))
+    }
   }
 
   async function startRecording() {
@@ -186,6 +189,7 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
     if (!audioFile || loading) return
     setLoading(true)
     setError(null)
+    setNotice(null)
     setTranscript(null)
     try {
       // elapsed = durée calculée depuis l'heure de départ (figée dans stopRecording)
