@@ -13,6 +13,12 @@ export const RECORDING_STEPS: string[] = [
 export const NO_AUDIO_SHARED_MESSAGE =
   "Le son n'a pas été partagé. Recommencez et activez le son avant de cliquer sur Partager."
 
+// Arrêt automatique à la durée maximale (jamais après un clic sur « Arrêter »).
+// limitLabel vient des constantes de durée existantes, par exemple « 2 h » ou « 10 min ».
+export function getLimitReachedMessage(limitLabel: string): string {
+  return `Durée maximale atteinte (${limitLabel}). Votre enregistrement est conservé : cliquez sur « Transcrire maintenant ».`
+}
+
 // cancelled   : l'utilisateur a fermé ou annulé la fenêtre de partage → message neutre, pas d'erreur
 // unsupported : navigateur incapable de capturer l'audio
 // other       : tout le reste → message générique, l'erreur technique part dans la console et Sentry

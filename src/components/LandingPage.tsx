@@ -4,7 +4,7 @@ import { Helmet } from 'react-helmet-async'
 import { transcribeAudio } from '../api/stt'
 import * as Sentry from '@sentry/react'
 import { getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
-import { getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_STEPS } from '../utils/recordingErrors'
+import { getLimitReachedMessage, getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_STEPS } from '../utils/recordingErrors'
 import ReviewsSection from './ReviewsSection'
 
 const MAINTENANCE_MODE = false
@@ -167,7 +167,10 @@ export default function LandingPage() {
       demoTimerRef.current = window.setInterval(() => {
         localElapsed += 1
         setDemoElapsed(localElapsed)
-        if (localElapsed >= DEMO_MAX_MINUTES * 60) stopDemoRecording()
+        if (localElapsed >= DEMO_MAX_MINUTES * 60) {
+          stopDemoRecording()
+          setDemoNotice(getLimitReachedMessage(`${DEMO_MAX_MINUTES} min`))
+        }
       }, 1000)
     } catch (err) {
       const startError = getRecordingStartError(err)
@@ -187,6 +190,7 @@ export default function LandingPage() {
     if (!demoAudioFile || demoLoading) return
     setDemoLoading(true)
     setDemoError(null)
+    setDemoNotice(null)
     try {
       const text = await transcribeAudio(demoAudioFile)
       setDemoTranscript(text)
