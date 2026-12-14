@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { transcribeAudio, pollTranscription } from '../api/transcriptions'
+import * as Sentry from '@sentry/react'
 import { getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
+import { getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_STEPS } from '../utils/recordingErrors'
 import type { TranscriptionOut } from '../types/transcription'
 
 interface DictaphoneProps {
@@ -28,6 +30,8 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [micWarning, setMicWarning] = useState<string | null>(null)
+  // Message neutre (gris), par exemple après une annulation de la fenêtre de partage
+  const [notice, setNotice] = useState<string | null>(null)
   const [unsupportedReason] = useState(getDictaphoneUnsupportedReason)
   const [transcript, setTranscript] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -108,6 +112,7 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
 
   async function startRecording() {
     setError(null)
+    setNotice(null)
     setMicWarning(null)
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
@@ -118,7 +123,7 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
 
       if (displayStream.getAudioTracks().length === 0) {
         displayStream.getTracks().forEach((t) => t.stop())
-        setError("Aucun audio détecté. Repartagez en sélectionnant un onglet et en cochant « Partager l'audio de l'onglet ».")
+        setError(NO_AUDIO_SHARED_MESSAGE)
         return
       }
 
@@ -164,7 +169,16 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
 
       timerRef.current = window.setInterval(tick, 1000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Impossible de démarrer l'enregistrement")
+      const startError = getRecordingStartError(err)
+      if (startError.kind === 'cancelled') {
+        setNotice(startError.message)
+        return
+      }
+      if (startError.kind === 'other') {
+        console.error("Démarrage de l'enregistrement impossible", err)
+        Sentry.captureException(err)
+      }
+      setError(startError.message)
     }
   }
 
@@ -250,9 +264,11 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
           <div style={{ fontWeight: 700, fontSize: '16px', color: '#fff', marginBottom: '6px' }}>
             Démarrer l'enregistrement
           </div>
-          <div style={{ fontSize: '14px', color: '#9ca3af', fontWeight: 500, marginBottom: '18px' }}>
-            Partagez l'onglet de votre réunion (Meet, Teams, Zoom) en cochant « Partager l'audio de l'onglet »
-          </div>
+          <ol style={{ display: 'inline-block', textAlign: 'left', fontSize: '14px', color: '#9ca3af', fontWeight: 500, margin: '0 0 18px', paddingLeft: '20px', lineHeight: 1.6 }}>
+            {RECORDING_STEPS.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
           <button
             onClick={startRecording}
             style={{ padding: '13px 26px', borderRadius: '12px', border: 'none', fontFamily: "'Manrope', sans-serif", fontSize: '15px', fontWeight: 700, cursor: 'pointer', background: '#10b981', color: '#fff', boxShadow: '0 8px 24px rgba(16,185,129,0.4)' }}
@@ -356,6 +372,12 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
       {micWarning && (
         <div style={{ marginTop: '14px', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', color: '#fbbf24', padding: '12px 16px', borderRadius: '12px', fontSize: '14px', fontWeight: 500 }}>
           {micWarning}
+        </div>
+      )}
+
+      {notice && (
+        <div style={{ marginTop: '14px', color: '#9ca3af', fontSize: '14px', fontWeight: 500, textAlign: 'center' }}>
+          {notice}
         </div>
       )}
 

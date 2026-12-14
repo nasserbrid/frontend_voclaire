@@ -236,7 +236,7 @@ export default function AppPage() {
             Enregistrer une réunion
           </h2>
           <p style={{ fontSize: '14px', color: '#9ca3af', margin: 0, fontWeight: 500 }}>
-            Capturez l'audio de Google Meet, Teams ou Zoom
+            Enregistrez vos réunions Teams, Zoom, Google Meet, WhatsApp…
           </p>
         </div>
         <div style={{ background: 'linear-gradient(180deg,#0b1020,#080b16)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '28px', boxShadow: '0 24px 60px rgba(0,0,0,0.5)' }}>
