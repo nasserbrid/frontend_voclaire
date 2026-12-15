@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
-import posthog from 'posthog-js'
+import { identifyUser } from '../utils/analytics'
 import { getMe, logout as apiLogout } from '../api/auth'
 import type { UserOut } from '../types'
 
@@ -24,7 +24,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     getMe()
       .then((user) => {
         setUser(user)
-        posthog.identify(user.id, { email: user.email, plan: user.plan })
+        identifyUser(user)
       })
       .catch(() => setUser(null))
       .finally(() => setLoading(false))
