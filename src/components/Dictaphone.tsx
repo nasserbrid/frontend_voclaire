@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { transcribeAudio, pollTranscription } from '../api/transcriptions'
 import * as Sentry from '@sentry/react'
 import { getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
-import { getLimitReachedMessage, getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_STEPS } from '../utils/recordingErrors'
+import { getLimitReachedMessage, getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_INTRO, RECORDING_STEPS } from '../utils/recordingErrors'
 import type { TranscriptionOut } from '../types/transcription'
 
 interface DictaphoneProps {
@@ -134,7 +134,7 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
       try {
         micStream = await navigator.mediaDevices.getUserMedia({ audio: true })
       } catch {
-        setMicWarning("Micro non autorisé — seule la voix des autres participants sera enregistrée.")
+        setMicWarning("Micro non autorisé. Seule la voix des autres participants sera enregistrée.")
       }
 
       const audioContext = new AudioContext()
@@ -265,8 +265,8 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
           <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}>
             <span style={{ width: '18px', height: '18px', borderRadius: '999px', background: '#ef4444', display: 'block' }} />
           </div>
-          <div style={{ fontWeight: 700, fontSize: '16px', color: '#fff', marginBottom: '6px' }}>
-            Démarrer l'enregistrement
+          <div style={{ fontWeight: 700, fontSize: '15px', color: '#fff', marginBottom: '6px' }}>
+            {RECORDING_INTRO}
           </div>
           <ol style={{ display: 'inline-block', textAlign: 'left', fontSize: '14px', color: '#9ca3af', fontWeight: 500, margin: '0 0 18px', paddingLeft: '20px', lineHeight: 1.6 }}>
             {RECORDING_STEPS.map((step) => (
