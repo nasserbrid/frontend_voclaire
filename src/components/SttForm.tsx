@@ -6,9 +6,11 @@ interface SttFormProps {
   // Appelé dès que le fichier est envoyé (statut « processing ») : la page affiche
   // la transcription dans l'historique et suit son avancement.
   onStarted: (t: TranscriptionOut) => void
+  // Temps de fichiers du mois épuisé (Free) : l'envoi est désactivé, la phrase du quota explique pourquoi
+  disabled: boolean
 }
 
-export default function SttForm({ onStarted }: SttFormProps) {
+export default function SttForm({ onStarted, disabled }: SttFormProps) {
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -34,17 +36,18 @@ export default function SttForm({ onStarted }: SttFormProps) {
     e.target.value = ''
   }
 
-  function onDragOver(e: React.DragEvent) { e.preventDefault(); setDragging(true) }
+  function onDragOver(e: React.DragEvent) { e.preventDefault(); if (!disabled) setDragging(true) }
   function onDragLeave(e: React.DragEvent) { e.preventDefault(); setDragging(false) }
   function onDrop(e: React.DragEvent) {
     e.preventDefault(); setDragging(false)
+    if (disabled) return
     const f = e.dataTransfer.files?.[0]
     if (f && f.type.startsWith('audio')) { setFile(f); setError(null) }
     else setError('Merci de déposer un fichier audio.')
   }
 
   async function handleTranscribe() {
-    if (!file || loading) return
+    if (!file || loading || disabled) return
     setLoading(true); setError(null)
     try {
       const result = await transcribeAudio(file, undefined, 'file', numSpeakers ? Number(numSpeakers) : undefined)
@@ -74,11 +77,12 @@ export default function SttForm({ onStarted }: SttFormProps) {
           borderRadius: '16px',
           border: `1.5px dashed ${dragging ? '#34d399' : 'rgba(16,185,129,0.4)'}`,
           background: dragging ? 'rgba(16,185,129,0.1)' : 'rgba(16,185,129,0.04)',
-          cursor: 'pointer',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          opacity: disabled ? 0.5 : 1,
           transition: 'all 0.2s',
         }}
       >
-        <input id="stt-file" type="file" accept="audio/*" onChange={onFileChange} style={{ display: 'none' }} />
+        <input id="stt-file" type="file" accept="audio/*" onChange={onFileChange} disabled={disabled} style={{ display: 'none' }} />
         <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'rgba(16,185,129,0.16)', border: '1px solid rgba(16,185,129,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: '3px', height: '20px' }}>
             {[8, 16, 11, 18, 7].map((h, i) => (
@@ -120,7 +124,7 @@ export default function SttForm({ onStarted }: SttFormProps) {
       {/* Bouton */}
       <button
         onClick={handleTranscribe}
-        disabled={!file || loading}
+        disabled={!file || loading || disabled}
         style={{
           marginTop: '18px',
           width: '100%',
@@ -134,11 +138,11 @@ export default function SttForm({ onStarted }: SttFormProps) {
           fontFamily: "'Manrope', sans-serif",
           fontSize: '16px',
           fontWeight: 700,
-          cursor: (!file || loading) ? 'not-allowed' : 'pointer',
-          background: (!file || loading) ? 'rgba(16,185,129,0.4)' : '#10b981',
+          cursor: (!file || loading || disabled) ? 'not-allowed' : 'pointer',
+          background: (!file || loading || disabled) ? 'rgba(16,185,129,0.4)' : '#10b981',
           color: '#fff',
           transition: 'background 0.2s',
-          boxShadow: (!file || loading) ? 'none' : '0 8px 24px rgba(16,185,129,0.4)',
+          boxShadow: (!file || loading || disabled) ? 'none' : '0 8px 24px rgba(16,185,129,0.4)',
         }}
       >
         {loading && (
