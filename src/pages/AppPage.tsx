@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import SttForm from '../components/SttForm'
@@ -6,10 +6,18 @@ import Dictaphone from '../components/Dictaphone'
 import TermsModal from '../components/TermsModal'
 import DiarizedTranscript from '../components/DiarizedTranscript'
 import OnboardingChat from '../components/OnboardingChat'
+import FirstSteps from '../components/FirstSteps'
+import OnboardingQuestion from '../components/OnboardingQuestion'
+import TrialTranscript from '../components/TrialTranscript'
 import { getTranscriptions, deleteTranscription, improveTranscription, downloadTranscriptionExport, pollTranscription } from '../api/transcriptions'
 import type { ExportFormat, ExportContent } from '../api/transcriptions'
 import { createPortalSession } from '../api/payments'
 import { submitReview } from '../api/reviews'
+import { canRecordMeeting } from '../utils/mediaSupport'
+import { clearDemoTranscript, peekDemoTranscript } from '../utils/demoTranscript'
+import { loadOnboardingFlags, saveOnboardingFlags } from '../utils/onboardingFlags'
+import type { OnboardingFlags } from '../utils/onboardingFlags'
+import type { OnboardingQuestionKey } from '../utils/analytics'
 import type { TranscriptionOut } from '../types/transcription'
 
 const MAINTENANCE_MODE = false
@@ -21,22 +29,57 @@ const MAINTENANCE_MODE = false
 const FREE_MAX_RECORDING_SECONDS = 7200
 const PRO_MAX_RECORDING_SECONDS = 10800
 
+// Durée de la mise en évidence d'une transcription qui vient de se terminer
+const HIGHLIGHT_MS = 4000
+
+// Post-traitements proposés en boutons, Résumé en premier. « Compte rendu structuré » : Pro seulement.
+const IMPROVE_ACTIONS = [
+  { mode: 'résumé', label: 'Résumé' },
+  { mode: 'correction', label: 'Correction' },
+  { mode: 'reformulation', label: 'Reformulation' },
+] as const
+const STRUCTURED_ACTION = { mode: 'structured_meeting', label: 'Compte rendu structuré' } as const
+
+// created_at vient du backend. Sans fuseau explicite, on le lit comme de l'UTC.
+function parseServerDate(value: string): Date {
+  const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(value)
+  return new Date(hasZone ? value : `${value}Z`)
+}
+
+// « En cours depuis 2 min » : temps écoulé réel, sans estimation de fin
+function formatRunningSince(createdAt: string, now: number): string {
+  const started = parseServerDate(createdAt).getTime()
+  const minutes = Number.isNaN(started) ? 0 : Math.max(0, Math.floor((now - started) / 60000))
+  if (minutes < 1) return "En cours depuis moins d'une minute"
+  if (minutes < 60) return `En cours depuis ${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest === 0 ? `En cours depuis ${hours} h` : `En cours depuis ${hours} h ${rest} min`
+}
+
+function scrollToTranscription(id: string) {
+  // Laisse React afficher l'élément avant de défiler
+  window.setTimeout(() => {
+    document.getElementById(`transcription-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, 100)
+}
+
 export default function AppPage() {
   'use no memo'
   const { user, logout, refreshUser } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const [toast, setToast] = useState<string | null>(
-    (location.state as { toast?: string } | null)?.toast ?? null
-  )
-  const [history, setHistory] = useState<TranscriptionOut[]>([])
-  const [improvingId, setImprovingId] = useState<string | null>(null)
-  const [modeMap, setModeMap] = useState<Record<string, string>>({})
-  const [errorMap, setErrorMap] = useState<Record<string, string>>({})
-  const [downloadingFormat, setDownloadingFormat] = useState<Record<string, string>>({})
   const [termsAccepted, setTermsAccepted] = useState(
     user?.terms_accepted ?? true
   )
+  // Compte Google neuf : le bandeau de bienvenue attend la validation de la fenêtre des CGU
+  const initialToast = (location.state as { toast?: string } | null)?.toast ?? null
+  const [toast, setToast] = useState<string | null>(termsAccepted ? initialToast : null)
+  const [deferredToast, setDeferredToast] = useState<string | null>(termsAccepted ? null : initialToast)
+  const [history, setHistory] = useState<TranscriptionOut[]>([])
+  const [improving, setImproving] = useState<{ id: string; mode: string } | null>(null)
+  const [errorMap, setErrorMap] = useState<Record<string, string>>({})
+  const [downloadingFormat, setDownloadingFormat] = useState<Record<string, string>>({})
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewContent, setReviewContent] = useState('')
   const [reviewFirstName, setReviewFirstName] = useState('')
@@ -44,7 +87,21 @@ export default function AppPage() {
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const [reviewDone, setReviewDone] = useState(false)
   const [reviewError, setReviewError] = useState('')
+  // Démo de la landing faite juste avant l'inscription ou la connexion par email (mémoire seulement)
+  const [trialTranscript] = useState(peekDemoTranscript)
+  const [flags, setFlags] = useState<OnboardingFlags>(() => loadOnboardingFlags(user?.id ?? ''))
+  const [now, setNow] = useState(() => Date.now())
+  const [highlightId, setHighlightId] = useState<string | null>(null)
+  // Téléphone (pas de partage d'onglet) : l'import de fichier passe en premier
+  const [canRecord] = useState(canRecordMeeting)
+  const pollStopsRef = useRef(new Map<string, () => void>())
   const maxRecordingSeconds = user?.plan === 'pro' ? PRO_MAX_RECORDING_SECONDS : FREE_MAX_RECORDING_SECONDS
+
+  const hasProcessing = history.some((t) => t.status === 'processing')
+  const firstProcessingId = history.find((t) => t.status === 'processing')?.id ?? null
+  const firstStepDone = history.some((t) => t.status === 'done')
+  const summaryInHistory = history.some((t) => t.improved_mode === 'résumé')
+  const steps: [boolean, boolean, boolean] = [firstStepDone, flags.summaryDone || summaryInHistory, flags.docxDone]
 
   useEffect(() => {
     if (!toast) return
@@ -52,6 +109,11 @@ export default function AppPage() {
     const timer = setTimeout(() => setToast(null), 3000)
     return () => clearTimeout(timer)
   }, [toast])
+
+  // Le texte d'essai est effacé de la mémoire dès qu'il a été repris pour l'affichage
+  useEffect(() => {
+    clearDemoTranscript()
+  }, [])
 
   useEffect(() => {
     const params = new URLSearchParams(location.search)
@@ -62,38 +124,93 @@ export default function AppPage() {
     }
   }, [])
 
+  // Compteur « En cours depuis » : rafraîchi tant qu'une transcription est en cours
+  useEffect(() => {
+    if (!hasProcessing) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(timer)
+  }, [hasProcessing])
+
+  useEffect(() => {
+    if (!highlightId) return
+    const timer = window.setTimeout(() => setHighlightId(null), HIGHLIGHT_MS)
+    return () => clearTimeout(timer)
+  }, [highlightId])
+
   useEffect(() => {
     if (!user) return
-    const stopFns: Array<() => void> = []
+    const stops = pollStopsRef.current
     getTranscriptions()
       .then((items) => {
         setHistory(items)
-        items
-          .filter((t) => t.status === 'processing')
-          .forEach((t) => {
-            stopFns.push(
-              pollTranscription(t.id, (updated) => {
-                setHistory((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
-              })
-            )
-          })
+        // Un résumé déjà présent coche l'étape 2 pour de bon (improved_mode est écrasé au mode suivant)
+        if (items.some((t) => t.improved_mode === 'résumé')) updateFlags({ summaryDone: true })
+        items.filter((t) => t.status === 'processing').forEach((t) => trackTranscription(t.id))
       })
       .catch(() => setHistory([]))
-    return () => stopFns.forEach((stop) => stop())
+    return () => {
+      stops.forEach((stop) => stop())
+      stops.clear()
+    }
   }, [user])
 
-  function handleLogout() {
-    logout()
-    navigate('/')
+  // Mise à jour fonctionnelle : un appel fait après un await ne repart pas d'un état périmé
+  function updateFlags(patch: Partial<OnboardingFlags>) {
+    if (!user) return
+    const userId = user.id
+    setFlags((prev) => {
+      const next = { ...prev, ...patch }
+      saveOnboardingFlags(userId, next)
+      return next
+    })
   }
 
-  async function handleTranscribed() {
+  function handleTermsAccepted() {
+    setTermsAccepted(true)
+    if (deferredToast) {
+      setToast(deferredToast)
+      setDeferredToast(null)
+    }
+  }
+
+  // Suit une transcription en cours jusqu'à « done » ou « error »
+  function trackTranscription(id: string) {
+    const stops = pollStopsRef.current
+    if (stops.has(id)) return
+    const stop = pollTranscription(id, (updated) => {
+      setHistory((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+      if (updated.status === 'done' || updated.status === 'error') {
+        stops.delete(id)
+        if (updated.status === 'done') handleFinished(id)
+      }
+    })
+    stops.set(id, stop)
+  }
+
+  // Transcription envoyée : elle apparaît tout de suite dans l'historique, avec « En cours »
+  function handleStarted(t: TranscriptionOut) {
+    setHistory((prev) => [t, ...prev.filter((item) => item.id !== t.id)])
+    if (t.status === 'processing') trackTranscription(t.id)
+    scrollToTranscription(t.id)
+  }
+
+  // Transcription terminée : on relit l'historique depuis le serveur (source de vérité),
+  // puis on amène l'utilisateur sur le résultat et on le met en évidence.
+  async function handleFinished(id: string) {
     try {
       const items = await getTranscriptions()
       setHistory(items)
     } catch {
-      // le refetch échoue silencieusement, l'historique garde son état précédent
+      // le refetch échoue silencieusement, l'historique garde l'état reçu par le suivi
     }
+    setHighlightId(id)
+    scrollToTranscription(id)
+  }
+
+  function handleLogout() {
+    logout()
+    navigate('/')
   }
 
   async function handleManageSubscription() {
@@ -108,6 +225,8 @@ export default function AppPage() {
   async function handleDelete(id: string) {
     const previous = history
     setHistory((h) => h.filter((t) => t.id !== id))
+    pollStopsRef.current.get(id)?.()
+    pollStopsRef.current.delete(id)
     try {
       await deleteTranscription(id)
     } catch {
@@ -115,20 +234,24 @@ export default function AppPage() {
     }
   }
 
-  async function handleImprove(id: string) {
-    if (improvingId) return
-    const mode = modeMap[id] ?? 'correction'
-    setImprovingId(id)
+  async function handleImprove(id: string, mode: string) {
+    if (improving) return
+    setImproving({ id, mode })
     setErrorMap((prev) => ({ ...prev, [id]: '' }))
     try {
       const updated = await improveTranscription(id, mode)
       setHistory((prev) => prev.map((item) => (item.id === id ? updated : item)))
+      if (mode === 'résumé' && !flags.summaryDone) updateFlags({ summaryDone: true })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erreur lors de l\'amélioration'
       setErrorMap((prev) => ({ ...prev, [id]: msg }))
     } finally {
-      setImprovingId(null)
+      setImproving(null)
     }
+  }
+
+  function handleQuestionDone(question: OnboardingQuestionKey) {
+    updateFlags(question === 'usage' ? { usageAsked: true } : { metierAsked: true })
   }
 
   async function handleReviewSubmit() {
@@ -155,12 +278,48 @@ export default function AppPage() {
     setErrorMap((prev) => ({ ...prev, [t.id]: '' }))
     try {
       await downloadTranscriptionExport(t, format, content)
+      if (format === 'docx' && !flags.docxDone) updateFlags({ docxDone: true })
     } catch (err) {
       const msg = err instanceof Error ? err.message : `Erreur export ${format.toUpperCase()}`
       setErrorMap((prev) => ({ ...prev, [t.id]: msg }))
     } finally {
       setDownloadingFormat((prev) => ({ ...prev, [t.id]: '' }))
     }
+  }
+
+  const sectionCardStyle = { background: 'linear-gradient(180deg,#0b1020,#080b16)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '28px', boxShadow: '0 24px 60px rgba(0,0,0,0.5)' } as const
+
+  function recordSection(isSecond: boolean) {
+    return (
+      <>
+        <div style={{ marginTop: isSecond ? '40px' : 0, marginBottom: '10px' }}>
+          <h2 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '20px', letterSpacing: '-0.02em', color: '#fff', margin: '0 0 4px' }}>
+            Enregistrer une réunion
+          </h2>
+          <p style={{ fontSize: '14px', color: '#9ca3af', margin: 0, fontWeight: 500 }}>
+            Enregistrez vos réunions Teams, Zoom, Google Meet, WhatsApp…
+          </p>
+        </div>
+        <div style={sectionCardStyle}>
+          <Dictaphone onStarted={handleStarted} maxSeconds={maxRecordingSeconds} />
+        </div>
+      </>
+    )
+  }
+
+  function fileSection(isSecond: boolean) {
+    return (
+      <>
+        <div style={{ marginTop: isSecond ? '40px' : 0, marginBottom: '10px' }}>
+          <h2 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '20px', letterSpacing: '-0.02em', color: '#fff', margin: 0 }}>
+            Importer un fichier audio
+          </h2>
+        </div>
+        <div style={sectionCardStyle}>
+          <SttForm onStarted={handleStarted} />
+        </div>
+      </>
+    )
   }
 
   return (
@@ -171,7 +330,7 @@ export default function AppPage() {
         </div>
       )}
       {!termsAccepted && (
-        <TermsModal onAccepted={() => setTermsAccepted(true)} />
+        <TermsModal onAccepted={handleTermsAccepted} />
       )}
       {toast && (
         <div style={{ position: 'fixed', top: 24, left: '50%', transform: 'translateX(-50%)', background: '#10b981', color: '#fff', padding: '14px 28px', borderRadius: 12, fontFamily: "'Manrope', sans-serif", fontSize: 16, fontWeight: 600, boxShadow: '0 4px 24px rgba(0,0,0,0.4)', zIndex: 9999, whiteSpace: 'nowrap' }}>
@@ -223,34 +382,28 @@ export default function AppPage() {
           <h1 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '32px', letterSpacing: '-0.02em', color: '#fff', margin: 0 }}>
             Nouvelle transcription
           </h1>
-          {user?.plan === 'pro' && (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '10px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: '20px', padding: '4px 12px' }}>
-              <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#34d399', letterSpacing: '0.04em' }}>Modèle fine-tuné actif</span>
-            </div>
-          )}
         </div>
 
-        <div style={{ marginBottom: '10px' }}>
-          <h2 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '20px', letterSpacing: '-0.02em', color: '#fff', margin: '0 0 4px' }}>
-            Enregistrer une réunion
-          </h2>
-          <p style={{ fontSize: '14px', color: '#9ca3af', margin: 0, fontWeight: 500 }}>
-            Enregistrez vos réunions Teams, Zoom, Google Meet, WhatsApp…
-          </p>
-        </div>
-        <div style={{ background: 'linear-gradient(180deg,#0b1020,#080b16)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '28px', boxShadow: '0 24px 60px rgba(0,0,0,0.5)' }}>
-          <Dictaphone onTranscribed={handleTranscribed} maxSeconds={maxRecordingSeconds} />
-        </div>
+        {trialTranscript && <TrialTranscript text={trialTranscript} />}
 
-        <div style={{ marginTop: '40px', marginBottom: '10px' }}>
-          <h2 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '20px', letterSpacing: '-0.02em', color: '#fff', margin: 0 }}>
-            Importer un fichier audio
-          </h2>
-        </div>
-        <div style={{ background: 'linear-gradient(180deg,#0b1020,#080b16)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '20px', padding: '28px', boxShadow: '0 24px 60px rgba(0,0,0,0.5)' }}>
-          <SttForm onTranscribed={handleTranscribed} />
-        </div>
+        <FirstSteps
+          steps={steps}
+          hidden={flags.stepsHidden}
+          onHide={() => updateFlags({ stepsHidden: true })}
+          showExample={history.length === 0}
+        />
+
+        {canRecord ? (
+          <>
+            {recordSection(false)}
+            {fileSection(true)}
+          </>
+        ) : (
+          <>
+            {fileSection(false)}
+            {recordSection(true)}
+          </>
+        )}
 
         {history.length > 0 && (
           <div style={{ marginTop: '56px' }}>
@@ -260,15 +413,16 @@ export default function AppPage() {
             </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {history.map((t) => {
-                const isImproving = improvingId === t.id
-                const selectedMode = modeMap[t.id] ?? 'correction'
+                const isHighlighted = highlightId === t.id
+                const improveActions = user?.plan === 'pro' ? [...IMPROVE_ACTIONS, STRUCTURED_ACTION] : IMPROVE_ACTIONS
                 const error = errorMap[t.id] ?? ''
                 const isDownloading = !!downloadingFormat[t.id]
 
                 return (
                   <div
                     key={t.id}
-                    style={{ background: 'linear-gradient(180deg,#0b1020,#080b16)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '18px 22px' }}
+                    id={`transcription-${t.id}`}
+                    style={{ background: 'linear-gradient(180deg,#0b1020,#080b16)', border: isHighlighted ? '1px solid #34d399' : '1px solid rgba(255,255,255,0.08)', boxShadow: isHighlighted ? '0 0 0 3px rgba(52,211,153,0.25)' : 'none', transition: 'border-color 0.4s, box-shadow 0.4s', borderRadius: '16px', padding: '18px 22px' }}
                   >
                     <div className="flex-wrap gap-y-2" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
                       <span className="max-w-full sm:max-w-[60%]" style={{ fontSize: '13px', fontWeight: 700, color: '#e5e7eb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -290,10 +444,22 @@ export default function AppPage() {
                     </div>
 
                     {t.status === 'processing' && (
-                      <p style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#9ca3af', margin: 0, lineHeight: 1.6 }}>
-                        <span style={{ width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.2)', borderTopColor: '#34d399', borderRadius: '999px', display: 'inline-block', animation: 'vc-spin 0.7s linear infinite' }} />
-                        Transcription en cours…
-                      </p>
+                      <>
+                        <p style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#e5e7eb', fontWeight: 600, margin: 0, lineHeight: 1.6 }}>
+                          <span style={{ width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.2)', borderTopColor: '#34d399', borderRadius: '999px', display: 'inline-block', animation: 'vc-spin 0.7s linear infinite' }} />
+                          {formatRunningSince(t.created_at, now)}
+                        </p>
+                        <p style={{ fontSize: '13px', color: '#9ca3af', margin: '6px 0 0', lineHeight: 1.6 }}>
+                          Vous pouvez fermer la page, la transcription continue. Comptez environ la durée de l'audio, parfois plus.
+                        </p>
+                        {t.id === firstProcessingId && (
+                          <OnboardingQuestion
+                            usageAsked={flags.usageAsked}
+                            metierAsked={flags.metierAsked}
+                            onDone={handleQuestionDone}
+                          />
+                        )}
+                      </>
                     )}
 
                     {t.status === 'error' && (
@@ -356,24 +522,22 @@ export default function AppPage() {
 
                     {t.status === 'done' && (
                     <>
-                    <div className="flex-wrap gap-y-2" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '14px' }}>
-                      <select
-                        value={selectedMode}
-                        onChange={(e) => setModeMap((prev) => ({ ...prev, [t.id]: e.target.value }))}
-                        style={{ background: '#0b1020', border: '1px solid rgba(255,255,255,0.12)', color: '#e5e7eb', borderRadius: '8px', padding: '6px 10px', fontSize: '13px', fontFamily: "'Manrope', sans-serif", cursor: 'pointer' }}
-                      >
-                        <option value="correction">Correction</option>
-                        <option value="reformulation">Reformulation</option>
-                        <option value="résumé">Résumé</option>
-                        {user?.plan === 'pro' ? <option value="structured_meeting">Réunion structurée</option> : null}
-                      </select>
-                      <button
-                        onClick={() => handleImprove(t.id)}
-                        disabled={isImproving}
-                        style={{ background: 'linear-gradient(135deg,#10b981,#34d399)', color: '#fff', border: 'none', borderRadius: '8px', padding: '7px 16px', fontSize: '13px', fontFamily: "'Manrope', sans-serif", fontWeight: 600, cursor: isImproving ? 'not-allowed' : 'pointer', opacity: isImproving ? 0.5 : 1 }}
-                      >
-                        {isImproving ? 'En cours…' : 'Améliorer'}
-                      </button>
+                    <div className="flex-wrap gap-y-2" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '14px' }}>
+                      {improveActions.map((action, i) => {
+                        const isPrimary = i === 0
+                        const isThisRunning = improving?.id === t.id && improving.mode === action.mode
+                        const isBusy = improving !== null
+                        return (
+                          <button
+                            key={action.mode}
+                            onClick={() => handleImprove(t.id, action.mode)}
+                            disabled={isBusy}
+                            style={{ background: isPrimary ? 'linear-gradient(135deg,#10b981,#34d399)' : 'transparent', color: isPrimary ? '#fff' : '#e5e7eb', border: isPrimary ? 'none' : '1px solid rgba(255,255,255,0.16)', borderRadius: '8px', padding: '7px 16px', fontSize: '13px', fontFamily: "'Manrope', sans-serif", fontWeight: 600, cursor: isBusy ? 'not-allowed' : 'pointer', opacity: isBusy && !isThisRunning ? 0.5 : 1 }}
+                          >
+                            {isThisRunning ? 'En cours…' : action.label}
+                          </button>
+                        )
+                      })}
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>

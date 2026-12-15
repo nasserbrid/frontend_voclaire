@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { transcribeAudio, pollTranscription } from '../api/transcriptions'
+import { transcribeAudio } from '../api/transcriptions'
 import * as Sentry from '@sentry/react'
 import { getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
 import { getLimitReachedMessage, getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_INTRO, RECORDING_STEPS } from '../utils/recordingErrors'
 import type { TranscriptionOut } from '../types/transcription'
 
 interface DictaphoneProps {
-  onTranscribed?: (t: TranscriptionOut) => void
+  // Appelé dès que l'enregistrement est envoyé (statut « processing ») : la page affiche
+  // la transcription dans l'historique et suit son avancement.
+  onStarted: (t: TranscriptionOut) => void
   maxSeconds: number
 }
 
@@ -20,7 +22,7 @@ const AUDIO_BITS_PER_SECOND = 32000
 // à la limite risquerait d'être refusé (quota_exceeded). Le libellé affiché reste maxSeconds.
 const STOP_MARGIN_SECONDS = 5
 
-export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProps) {
+export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
   const [recording, setRecording] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [audioFile, setAudioFile] = useState<File | null>(null)
@@ -33,8 +35,6 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
   // Message neutre (gris) : annulation de la fenêtre de partage, ou arrêt à la durée maximale
   const [notice, setNotice] = useState<string | null>(null)
   const [unsupportedReason] = useState(getDictaphoneUnsupportedReason)
-  const [transcript, setTranscript] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   const [numSpeakers, setNumSpeakers] = useState('')
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
@@ -44,7 +44,6 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
   const displayStreamRef = useRef<MediaStream | null>(null)
   const micStreamRef = useRef<MediaStream | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
-  const stopPollRef = useRef<(() => void) | null>(null)
 
   function cleanupStreams() {
     displayStreamRef.current?.getTracks().forEach((t) => t.stop())
@@ -59,7 +58,6 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
     return () => {
       if (timerRef.current !== null) clearInterval(timerRef.current)
       cleanupStreams()
-      stopPollRef.current?.()
     }
   }, [])
 
@@ -167,7 +165,6 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
       setAudioFile(null)
       setUploaded(false)
       setElapsed(0)
-      setTranscript(null)
       setRecording(true)
 
       timerRef.current = window.setInterval(tick, 1000)
@@ -190,39 +187,16 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
     setLoading(true)
     setError(null)
     setNotice(null)
-    setTranscript(null)
     try {
       // elapsed = durée calculée depuis l'heure de départ (figée dans stopRecording)
       const result = await transcribeAudio(audioFile, elapsed, 'recording', numSpeakers ? Number(numSpeakers) : undefined)
       setUploaded(true)
-
-      if (result.status === 'processing') {
-        stopPollRef.current = pollTranscription(result.id, (t) => {
-          if (t.status === 'done') {
-            setTranscript(t.text)
-            setLoading(false)
-            onTranscribed?.(t)
-          } else if (t.status === 'error') {
-            setError('Erreur lors de la transcription')
-            setLoading(false)
-          }
-        })
-        return
-      }
-
-      setTranscript(result.text)
-      setLoading(false)
-      onTranscribed?.(result)
+      onStarted(result)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la transcription')
+    } finally {
       setLoading(false)
     }
-  }
-
-  function onCopy() {
-    if (transcript && navigator.clipboard) navigator.clipboard.writeText(transcript)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1600)
   }
 
   function handleDownload() {
@@ -332,16 +306,16 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
               <option value="8">8+</option>
             </select>
           </div>
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button
               onClick={handleTranscribe}
-              disabled={loading}
-              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '13px', borderRadius: '12px', border: 'none', fontFamily: "'Manrope', sans-serif", fontSize: '15px', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', background: loading ? 'rgba(16,185,129,0.4)' : '#10b981', color: '#fff', boxShadow: loading ? 'none' : '0 8px 24px rgba(16,185,129,0.4)' }}
+              disabled={loading || uploaded}
+              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '13px', borderRadius: '12px', border: 'none', fontFamily: "'Manrope', sans-serif", fontSize: '15px', fontWeight: 700, cursor: loading || uploaded ? 'not-allowed' : 'pointer', background: loading || uploaded ? 'rgba(16,185,129,0.4)' : '#10b981', color: '#fff', boxShadow: loading || uploaded ? 'none' : '0 8px 24px rgba(16,185,129,0.4)' }}
             >
               {loading && (
                 <span style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '999px', display: 'inline-block', animation: 'vc-spin 0.7s linear infinite' }} />
               )}
-              {loading ? 'Transcription en cours…' : 'Transcrire maintenant'}
+              {loading ? 'Envoi…' : uploaded ? 'Transcription lancée' : 'Transcrire maintenant'}
             </button>
             <button
               onClick={handleDownload}
@@ -350,26 +324,14 @@ export default function Dictaphone({ onTranscribed, maxSeconds }: DictaphoneProp
               Télécharger l'audio
             </button>
           </div>
-        </div>
-      )}
-
-      {transcript && (
-        <div style={{ marginTop: '22px', animation: 'vc-fadeup 0.4s ease' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ width: '7px', height: '7px', borderRadius: '999px', background: '#22c55e', display: 'inline-block' }} />
-              <span style={{ fontSize: '13px', fontWeight: 700, color: '#e5e7eb', letterSpacing: '0.02em' }}>Transcription</span>
-            </div>
+          {uploaded && (
             <button
-              onClick={onCopy}
-              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#6ee7b7', padding: '6px 12px', borderRadius: '9px', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer', fontFamily: "'Manrope', sans-serif" }}
+              onClick={startRecording}
+              style={{ marginTop: '14px', background: 'transparent', border: 'none', color: '#34d399', fontSize: '14px', fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: "'Manrope', sans-serif" }}
             >
-              {copied ? 'Copié ✓' : 'Copier'}
+              Nouvel enregistrement
             </button>
-          </div>
-          <div style={{ background: '#05070f', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '14px', padding: '18px 20px', fontSize: '15.5px', lineHeight: 1.7, color: '#d1d5db', fontWeight: 500, whiteSpace: 'pre-wrap' }}>
-            {transcript}
-          </div>
+          )}
         </div>
       )}
 
