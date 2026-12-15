@@ -9,16 +9,20 @@ import OnboardingChat from '../components/OnboardingChat'
 import FirstSteps from '../components/FirstSteps'
 import OnboardingQuestion from '../components/OnboardingQuestion'
 import TrialTranscript from '../components/TrialTranscript'
+import QuotaSummary from '../components/QuotaSummary'
 import { getTranscriptions, deleteTranscription, improveTranscription, downloadTranscriptionExport, pollTranscription } from '../api/transcriptions'
 import type { ExportFormat, ExportContent } from '../api/transcriptions'
 import { createPortalSession } from '../api/payments'
 import { submitReview } from '../api/reviews'
+import { getUsage } from '../api/users'
+import { buildQuotaSentences, remainingSeconds } from '../utils/quota'
 import { canRecordMeeting } from '../utils/mediaSupport'
 import { clearDemoTranscript, peekDemoTranscript } from '../utils/demoTranscript'
 import { loadOnboardingFlags, saveOnboardingFlags } from '../utils/onboardingFlags'
 import type { OnboardingFlags } from '../utils/onboardingFlags'
 import type { OnboardingQuestionKey } from '../utils/analytics'
 import type { TranscriptionOut } from '../types/transcription'
+import type { UsageOut } from '../types'
 
 const MAINTENANCE_MODE = false
 
@@ -95,7 +99,13 @@ export default function AppPage() {
   // Téléphone (pas de partage d'onglet) : l'import de fichier passe en premier
   const [canRecord] = useState(canRecordMeeting)
   const pollStopsRef = useRef(new Map<string, () => void>())
+  // Quota du mois (Free). null : Pro, pas encore chargé ou appel en échec → rien n'est affiché
+  const [usage, setUsage] = useState<UsageOut | null>(null)
   const maxRecordingSeconds = user?.plan === 'pro' ? PRO_MAX_RECORDING_SECONDS : FREE_MAX_RECORDING_SECONDS
+  const freeUsage = usage && usage.plan === 'free' ? usage : null
+  const quotaSentences = freeUsage ? buildQuotaSentences(freeUsage) : []
+  const recordingsRemaining = freeUsage ? remainingSeconds(freeUsage.recordings_seconds_used, freeUsage.recordings_seconds_limit) : null
+  const filesRemaining = freeUsage ? remainingSeconds(freeUsage.files_seconds_used, freeUsage.files_seconds_limit) : null
 
   const hasProcessing = history.some((t) => t.status === 'processing')
   const firstProcessingId = history.find((t) => t.status === 'processing')?.id ?? null
@@ -141,6 +151,7 @@ export default function AppPage() {
   useEffect(() => {
     if (!user) return
     const stops = pollStopsRef.current
+    refreshUsage()
     getTranscriptions()
       .then((items) => {
         setHistory(items)
@@ -154,6 +165,18 @@ export default function AppPage() {
       stops.clear()
     }
   }, [user])
+
+  // Relit le quota du mois. Pro : rien à afficher. Erreur : silencieuse, rien n'est affiché
+  // et le dictaphone garde sa limite de 2 h.
+  function refreshUsage() {
+    if (!user || user.plan === 'pro') {
+      setUsage(null)
+      return
+    }
+    getUsage()
+      .then(setUsage)
+      .catch(() => setUsage(null))
+  }
 
   // Mise à jour fonctionnelle : un appel fait après un await ne repart pas d'un état périmé
   function updateFlags(patch: Partial<OnboardingFlags>) {
@@ -204,6 +227,7 @@ export default function AppPage() {
     } catch {
       // le refetch échoue silencieusement, l'historique garde l'état reçu par le suivi
     }
+    refreshUsage()
     setHighlightId(id)
     scrollToTranscription(id)
   }
@@ -242,6 +266,7 @@ export default function AppPage() {
       const updated = await improveTranscription(id, mode)
       setHistory((prev) => prev.map((item) => (item.id === id ? updated : item)))
       if (mode === 'résumé' && !flags.summaryDone) updateFlags({ summaryDone: true })
+      refreshUsage()
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erreur lors de l\'amélioration'
       setErrorMap((prev) => ({ ...prev, [id]: msg }))
@@ -301,7 +326,7 @@ export default function AppPage() {
           </p>
         </div>
         <div style={sectionCardStyle}>
-          <Dictaphone onStarted={handleStarted} maxSeconds={maxRecordingSeconds} />
+          <Dictaphone onStarted={handleStarted} maxSeconds={maxRecordingSeconds} monthRemainingSeconds={recordingsRemaining} />
         </div>
       </>
     )
@@ -316,7 +341,7 @@ export default function AppPage() {
           </h2>
         </div>
         <div style={sectionCardStyle}>
-          <SttForm onStarted={handleStarted} />
+          <SttForm onStarted={handleStarted} disabled={filesRemaining === 0} />
         </div>
       </>
     )
@@ -404,6 +429,8 @@ export default function AppPage() {
             {recordSection(true)}
           </>
         )}
+
+        <QuotaSummary sentences={quotaSentences} />
 
         {history.length > 0 && (
           <div style={{ marginTop: '56px' }}>

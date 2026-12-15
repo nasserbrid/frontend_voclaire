@@ -21,6 +21,10 @@ export function getLimitReachedMessage(limitLabel: string): string {
   return `Durée maximale atteinte (${limitLabel}). Votre enregistrement est conservé : cliquez sur « Transcrire maintenant ».`
 }
 
+// Arrêt automatique parce que le temps d'enregistrement du mois est atteint (Free)
+export const MONTH_LIMIT_REACHED_MESSAGE =
+  "Temps d'enregistrement du mois atteint. Votre enregistrement est conservé : cliquez sur « Transcrire maintenant »."
+
 // cancelled   : l'utilisateur a fermé ou annulé la fenêtre de partage → message neutre, pas d'erreur
 // unsupported : navigateur incapable de capturer l'audio
 // other       : tout le reste → message générique, l'erreur technique part dans la console et Sentry

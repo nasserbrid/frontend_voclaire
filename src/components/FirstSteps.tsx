@@ -12,8 +12,8 @@ interface FirstStepsProps {
 
 const STEP_LABELS = [
   'Faites votre première transcription',
-  'Obtenez le résumé',
-  'Téléchargez le document Word',
+  'Obtenez le résumé de votre transcription',
+  'Téléchargez votre transcription au format Word',
 ]
 
 // Exemple statique, au format réel de l'historique (aucune donnée utilisateur)

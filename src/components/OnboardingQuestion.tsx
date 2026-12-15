@@ -1,4 +1,5 @@
 import { trackOnboardingAnswer } from '../utils/analytics'
+import { saveOnboardingAnswer } from '../api/users'
 import type { OnboardingQuestionKey } from '../utils/analytics'
 
 interface OnboardingQuestionProps {
@@ -8,22 +9,40 @@ interface OnboardingQuestionProps {
   onDone: (question: OnboardingQuestionKey) => void
 }
 
+interface Option {
+  label: string
+  // Code enregistré par le backend (PUT /users/me/onboarding)
+  code: string
+}
+
 interface Question {
   key: OnboardingQuestionKey
   label: string
-  options: string[]
+  options: Option[]
 }
 
 const QUESTIONS: Question[] = [
   {
     key: 'usage',
     label: 'Pour quoi utilisez-vous voclaire ?',
-    options: ['Réunions clients', "Réunions d'équipe", 'Entretiens', 'Cours ou conférences', 'Autre'],
+    options: [
+      { label: 'Réunions clients', code: 'reunions_clients' },
+      { label: "Réunions d'équipe", code: 'reunions_equipe' },
+      { label: 'Entretiens', code: 'entretiens' },
+      { label: 'Cours ou conférences', code: 'cours_conferences' },
+      { label: 'Autre', code: 'autre' },
+    ],
   },
   {
     key: 'metier',
     label: 'Votre métier ?',
-    options: ['Consultant ou freelance', 'Médico-social', 'Commercial', 'Manager', 'Autre'],
+    options: [
+      { label: 'Consultant ou freelance', code: 'consultant_freelance' },
+      { label: 'Médico-social', code: 'medico_social' },
+      { label: 'Commercial', code: 'commercial' },
+      { label: 'Manager', code: 'manager' },
+      { label: 'Autre', code: 'autre' },
+    ],
   },
 ]
 
@@ -34,9 +53,11 @@ export default function OnboardingQuestion({ usageAsked, metierAsked, onDone }: 
   const question = QUESTIONS.find((q) => (q.key === 'usage' ? !usageAsked : !metierAsked))
   if (!question) return null
 
-  function answer(reponse: string) {
+  function answer(option: Option) {
     if (!question) return
-    trackOnboardingAnswer(question.key, reponse)
+    trackOnboardingAnswer(question.key, option.label)
+    // Échec silencieux : la question suivante s'affiche quand même
+    saveOnboardingAnswer(question.key, option.code).catch(() => {})
     onDone(question.key)
   }
 
@@ -45,8 +66,8 @@ export default function OnboardingQuestion({ usageAsked, metierAsked, onDone }: 
       <p style={{ fontSize: '14px', color: '#e5e7eb', fontWeight: 600, margin: '0 0 10px' }}>{question.label}</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
         {question.options.map((option) => (
-          <button key={option} type="button" onClick={() => answer(option)} style={OPTION_STYLE}>
-            {option}
+          <button key={option.code} type="button" onClick={() => answer(option)} style={OPTION_STYLE}>
+            {option.label}
           </button>
         ))}
         <button
