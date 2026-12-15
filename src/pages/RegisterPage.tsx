@@ -4,6 +4,7 @@ import { register } from '../api/auth'
 import { useAuth } from '../context/AuthContext'
 import GoogleButton from '../components/GoogleButton'
 import PasswordInput from '../components/PasswordInput'
+import { identifyUser } from '../utils/analytics'
 
 export default function RegisterPage() {
   const { setUser } = useAuth()
@@ -26,6 +27,7 @@ export default function RegisterPage() {
     try {
       const user = await register({ email, password }, acceptedTerms)
       setUser(user)
+      identifyUser(user)
       navigate('/app', { state: { toast: 'Bienvenue dans voclaire !' } })
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur lors de l'inscription")

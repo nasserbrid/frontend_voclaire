@@ -4,6 +4,7 @@ import { login } from '../api/auth'
 import { useAuth } from '../context/AuthContext'
 import GoogleButton from '../components/GoogleButton'
 import PasswordInput from '../components/PasswordInput'
+import { identifyUser } from '../utils/analytics'
 
 export default function LoginPage() {
   const { setUser } = useAuth()
@@ -20,6 +21,7 @@ export default function LoginPage() {
     try {
       const user = await login({ email, password })
       setUser(user)
+      identifyUser(user)
       navigate('/app', { state: { toast: 'Vous êtes connecté.' } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur de connexion')

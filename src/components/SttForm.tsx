@@ -1,30 +1,37 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { transcribeAudio, pollTranscription } from '../api/transcriptions'
+import React, { useEffect, useState } from 'react'
+import { transcribeAudio } from '../api/transcriptions'
 import type { TranscriptionOut } from '../types/transcription'
 
 interface SttFormProps {
-  onTranscribed?: (t: TranscriptionOut) => void
+  // Appelé dès que le fichier est envoyé (statut « processing ») : la page affiche
+  // la transcription dans l'historique et suit son avancement.
+  onStarted: (t: TranscriptionOut) => void
 }
 
-export default function SttForm({ onTranscribed }: SttFormProps) {
+export default function SttForm({ onStarted }: SttFormProps) {
   const [file, setFile] = useState<File | null>(null)
-  const [transcript, setTranscript] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [meta, setMeta] = useState('')
   const [numSpeakers, setNumSpeakers] = useState('')
 
-  const stopPollRef = useRef<(() => void) | null>(null)
-
+  // Pendant l'envoi, le fichier n'est pas encore chez nous : confirmation avant de quitter
+  // la page, comme pour le dictaphone. L'écouteur est retiré dès la fin de l'envoi.
   useEffect(() => {
-    return () => stopPollRef.current?.()
-  }, [])
+    if (!loading) return
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault()
+      e.returnValue = '' // anciens navigateurs Chromium
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [loading])
 
   function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]
-    if (f) { setFile(f); setError(null); setTranscript(null) }
+    if (f) { setFile(f); setError(null) }
+    // Permet de choisir à nouveau le même fichier après un envoi
+    e.target.value = ''
   }
 
   function onDragOver(e: React.DragEvent) { e.preventDefault(); setDragging(true) }
@@ -32,46 +39,24 @@ export default function SttForm({ onTranscribed }: SttFormProps) {
   function onDrop(e: React.DragEvent) {
     e.preventDefault(); setDragging(false)
     const f = e.dataTransfer.files?.[0]
-    if (f && f.type.startsWith('audio')) { setFile(f); setError(null); setTranscript(null) }
+    if (f && f.type.startsWith('audio')) { setFile(f); setError(null) }
     else setError('Merci de déposer un fichier audio.')
   }
 
   async function handleTranscribe() {
     if (!file || loading) return
-    setLoading(true); setError(null); setTranscript(null)
-    const t0 = Date.now()
+    setLoading(true); setError(null)
     try {
       const result = await transcribeAudio(file, undefined, 'file', numSpeakers ? Number(numSpeakers) : undefined)
-
-      if (result.status === 'processing') {
-        stopPollRef.current = pollTranscription(result.id, (t) => {
-          if (t.status === 'done') {
-            setTranscript(t.text)
-            setMeta(((Date.now() - t0) / 1000).toFixed(1) + 's')
-            setLoading(false)
-            onTranscribed?.(t)
-          } else if (t.status === 'error') {
-            setError('Erreur lors de la transcription')
-            setLoading(false)
-          }
-        })
-        return
-      }
-
-      setTranscript(result.text)
-      setMeta(((Date.now() - t0) / 1000).toFixed(1) + 's')
-      setLoading(false)
-      onTranscribed?.(result)
+      // Fichier envoyé : le formulaire est prêt pour le suivant, le suivi se fait dans l'historique
+      setFile(null)
+      setNumSpeakers('')
+      onStarted(result)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la transcription')
+    } finally {
       setLoading(false)
     }
-  }
-
-  function onCopy() {
-    if (transcript && navigator.clipboard) navigator.clipboard.writeText(transcript)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1600)
   }
 
   return (
@@ -159,7 +144,7 @@ export default function SttForm({ onTranscribed }: SttFormProps) {
         {loading && (
           <span style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '999px', display: 'inline-block', animation: 'vc-spin 0.7s linear infinite' }} />
         )}
-        {loading ? 'Transcription en cours…' : 'Transcrire'}
+        {loading ? 'Envoi…' : 'Transcrire'}
       </button>
 
       {/* Erreur */}
@@ -169,27 +154,6 @@ export default function SttForm({ onTranscribed }: SttFormProps) {
         </div>
       )}
 
-      {/* Résultat */}
-      {transcript && (
-        <div style={{ marginTop: '22px', animation: 'vc-fadeup 0.4s ease' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ width: '7px', height: '7px', borderRadius: '999px', background: '#22c55e', display: 'inline-block' }} />
-              <span style={{ fontSize: '13px', fontWeight: 700, color: '#e5e7eb', letterSpacing: '0.02em' }}>Transcription</span>
-              {meta && <span style={{ fontSize: '12px', color: '#6b7280', fontWeight: 600 }}>· {meta}</span>}
-            </div>
-            <button
-              onClick={onCopy}
-              style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#6ee7b7', padding: '6px 12px', borderRadius: '9px', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer', fontFamily: "'Manrope', sans-serif" }}
-            >
-              {copied ? 'Copié ✓' : 'Copier'}
-            </button>
-          </div>
-          <div style={{ background: '#05070f', border: '1px solid rgba(255,255,255,0.07)', borderRadius: '14px', padding: '18px 20px', fontSize: '15.5px', lineHeight: 1.7, color: '#d1d5db', fontWeight: 500, whiteSpace: 'pre-wrap' }}>
-            {transcript}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

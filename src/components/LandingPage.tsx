@@ -6,6 +6,7 @@ import * as Sentry from '@sentry/react'
 import { canRecordMeeting, getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
 import { getLimitReachedMessage, getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_INTRO, RECORDING_STEPS } from '../utils/recordingErrors'
 import { FREE_FEATURES, PRO_ANNUAL_MONTHLY_PRICE, PRO_ANNUAL_TOTAL, PRO_FEATURES, PRO_MONTHLY_PRICE } from '../content/offer'
+import { keepDemoTranscript } from '../utils/demoTranscript'
 import ReviewsSection from './ReviewsSection'
 import FaqList from './FaqList'
 
@@ -209,6 +210,7 @@ export default function LandingPage() {
     try {
       const text = await transcribeAudio(demoAudioFile)
       setDemoTranscript(text)
+      keepDemoTranscript(text)
       setShowDemoGate(true)
     } catch (err) {
       setDemoError(err instanceof Error ? err.message : 'Erreur lors de la transcription')
@@ -261,6 +263,8 @@ export default function LandingPage() {
       const text = await transcribeAudio(file)
       setResult(text)
       setMeta(((Date.now() - t0) / 1000).toFixed(1) + 's')
+      keepDemoTranscript(text)
+      setShowDemoGate(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la transcription')
     } finally {
@@ -462,52 +466,6 @@ export default function LandingPage() {
             </div>
           )}
 
-          {demoTranscript && showDemoGate && (
-            <>
-              <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000 }} />
-              <div
-                style={{
-                  position: 'fixed',
-                  top: '50%',
-                  left: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  zIndex: 1000,
-                  width: 'min(420px, calc(100vw - 32px))',
-                  background: '#080b16',
-                  border: '1px solid rgba(16,185,129,0.3)',
-                  borderRadius: '20px',
-                  padding: '32px 28px',
-                  textAlign: 'center',
-                  boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
-                }}
-              >
-                <div style={{ fontFamily: "'Sora', sans-serif", fontSize: '22px', fontWeight: 800, color: '#fff', marginBottom: '10px' }}>
-                  Votre transcription est prête !
-                </div>
-                <div style={{ fontSize: '14.5px', color: '#9ca3af', fontWeight: 500, lineHeight: 1.6, marginBottom: '26px' }}>
-                  Créez votre compte gratuit pour la lire — 4h de transcription par mois, sans carte bancaire.
-                </div>
-                <Link
-                  to="/register"
-                  style={{ display: 'block', background: '#10b981', color: '#fff', textDecoration: 'none', padding: '14px', borderRadius: '12px', fontSize: '15px', fontWeight: 700, boxShadow: '0 8px 24px rgba(16,185,129,0.4)', marginBottom: '14px' }}
-                >
-                  Créer mon compte gratuit
-                </Link>
-                <Link
-                  to="/login"
-                  style={{ display: 'block', color: '#d1d5db', textDecoration: 'none', fontSize: '14px', fontWeight: 600, marginBottom: '18px' }}
-                >
-                  J'ai déjà un compte
-                </Link>
-                <button
-                  onClick={() => setShowDemoGate(false)}
-                  style={{ background: 'transparent', border: 'none', color: '#6b7280', fontSize: '12.5px', fontWeight: 500, cursor: 'pointer', textDecoration: 'underline' }}
-                >
-                  Non merci, voir quand même
-                </button>
-              </div>
-            </>
-          )}
           </>
           )}
         </div>
@@ -570,6 +528,54 @@ export default function LandingPage() {
           )}
         </div>
       </section>
+
+      {/* Fenêtre après une démo (enregistrement ou fichier) */}
+      {showDemoGate && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000 }} />
+          <div
+            style={{
+              position: 'fixed',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              zIndex: 1000,
+              width: 'min(420px, calc(100vw - 32px))',
+              background: '#080b16',
+              border: '1px solid rgba(16,185,129,0.3)',
+              borderRadius: '20px',
+              padding: '32px 28px',
+              textAlign: 'center',
+              boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
+            }}
+          >
+            <div style={{ fontFamily: "'Sora', sans-serif", fontSize: '22px', fontWeight: 800, color: '#fff', marginBottom: '10px' }}>
+              Votre transcription est prête.
+            </div>
+            <div style={{ fontSize: '14.5px', color: '#9ca3af', fontWeight: 500, lineHeight: 1.6, marginBottom: '26px' }}>
+              Créez votre compte pour transcrire vos propres réunions. 4 h de réunions par mois offertes. Sans carte bancaire.
+            </div>
+            <Link
+              to="/register"
+              style={{ display: 'block', background: '#10b981', color: '#fff', textDecoration: 'none', padding: '14px', borderRadius: '12px', fontSize: '15px', fontWeight: 700, boxShadow: '0 8px 24px rgba(16,185,129,0.4)', marginBottom: '14px' }}
+            >
+              Créer mon compte gratuit
+            </Link>
+            <Link
+              to="/login"
+              style={{ display: 'block', color: '#d1d5db', textDecoration: 'none', fontSize: '14px', fontWeight: 600, marginBottom: '18px' }}
+            >
+              J'ai déjà un compte
+            </Link>
+            <button
+              onClick={() => setShowDemoGate(false)}
+              style={{ background: 'transparent', border: 'none', color: '#6b7280', fontSize: '12.5px', fontWeight: 500, cursor: 'pointer', textDecoration: 'underline' }}
+            >
+              Non merci, voir quand même
+            </button>
+          </div>
+        </>
+      )}
 
       {/* PRICING */}
       <section id="pricing" style={{ position: 'relative', zIndex: 1, maxWidth: '920px', margin: '0 auto', padding: '50px 24px' }}>
