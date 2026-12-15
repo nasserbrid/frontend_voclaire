@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { transcribeAudio } from '../api/transcriptions'
 import * as Sentry from '@sentry/react'
 import { getDictaphoneUnsupportedReason } from '../utils/mediaSupport'
-import { getLimitReachedMessage, getRecordingStartError, NO_AUDIO_SHARED_MESSAGE, RECORDING_INTRO, RECORDING_STEPS } from '../utils/recordingErrors'
+import { getLimitReachedMessage, getRecordingStartError, MONTH_LIMIT_REACHED_MESSAGE, NO_AUDIO_SHARED_MESSAGE, RECORDING_INTRO, RECORDING_STEPS } from '../utils/recordingErrors'
 import type { TranscriptionOut } from '../types/transcription'
 
 interface DictaphoneProps {
@@ -10,6 +10,9 @@ interface DictaphoneProps {
   // la transcription dans l'historique et suit son avancement.
   onStarted: (t: TranscriptionOut) => void
   maxSeconds: number
+  // Temps d'enregistrement restant ce mois-ci (Free). null : inconnu (échec de l'appel) ou Pro,
+  // la limite reste alors maxSeconds.
+  monthRemainingSeconds: number | null
 }
 
 // Débit Opus visé : largement suffisant pour de la voix (2 h ≈ 29 Mo au lieu de ≈ 115 Mo
@@ -22,13 +25,34 @@ const AUDIO_BITS_PER_SECOND = 32000
 // à la limite risquerait d'être refusé (quota_exceeded). Le libellé affiché reste maxSeconds.
 const STOP_MARGIN_SECONDS = 5
 
-export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
+// Quand c'est le temps restant du mois qui limite, la marge est plus large : le backend
+// refuse l'audio si sa durée réelle dépasse le quota, et 5 s ne suffisent pas.
+const MONTH_STOP_MARGIN_SECONDS = 30
+
+interface StopPlan {
+  atSeconds: number
+  byMonth: boolean
+}
+
+// Point d'arrêt automatique : le plus tôt entre la durée maximale et le temps restant du mois
+function computeStopPlan(maxSeconds: number, monthRemainingSeconds: number | null): StopPlan {
+  const itemStop = maxSeconds - STOP_MARGIN_SECONDS
+  if (monthRemainingSeconds === null) return { atSeconds: itemStop, byMonth: false }
+  const monthStop = monthRemainingSeconds - MONTH_STOP_MARGIN_SECONDS
+  return monthStop < itemStop ? { atSeconds: monthStop, byMonth: true } : { atSeconds: itemStop, byMonth: false }
+}
+
+export default function Dictaphone({ onStarted, maxSeconds, monthRemainingSeconds }: DictaphoneProps) {
   const [recording, setRecording] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [audioFile, setAudioFile] = useState<File | null>(null)
   // true dès que l'enregistrement terminé a été envoyé au backend (upload + confirm réussis)
   const [uploaded, setUploaded] = useState(false)
-  const stopAtSeconds = maxSeconds - STOP_MARGIN_SECONDS
+  // Moins d'une minute restante compte comme 0 (le parent l'arrondit déjà) : « Démarrer » désactivé
+  const monthExhausted = monthRemainingSeconds !== null && monthRemainingSeconds <= MONTH_STOP_MARGIN_SECONDS
+  // Point d'arrêt figé au démarrage : ref pour le minuteur, state pour l'affichage
+  const [stopPlan, setStopPlan] = useState<StopPlan>(() => computeStopPlan(maxSeconds, monthRemainingSeconds))
+  const stopPlanRef = useRef<StopPlan>(stopPlan)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [micWarning, setMicWarning] = useState<string | null>(null)
@@ -92,7 +116,7 @@ export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
       timerRef.current = null
     }
     if (startedAtRef.current !== null) {
-      setElapsed(Math.min(getElapsedSeconds(), stopAtSeconds))
+      setElapsed(Math.min(getElapsedSeconds(), stopPlanRef.current.atSeconds))
       startedAtRef.current = null
     }
     setRecording(false)
@@ -105,13 +129,15 @@ export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
     if (startedAtRef.current === null) return
     const seconds = getElapsedSeconds()
     setElapsed(seconds)
-    if (seconds >= stopAtSeconds) {
+    const plan = stopPlanRef.current
+    if (seconds >= plan.atSeconds) {
       stopRecording()
-      setNotice(getLimitReachedMessage(formatLimit(maxSeconds)))
+      setNotice(plan.byMonth ? MONTH_LIMIT_REACHED_MESSAGE : getLimitReachedMessage(formatLimit(maxSeconds)))
     }
   }
 
   async function startRecording() {
+    if (monthExhausted) return
     setError(null)
     setNotice(null)
     setMicWarning(null)
@@ -160,6 +186,9 @@ export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
       }
       displayStream.getAudioTracks()[0].onended = () => stopRecording()
 
+      const plan = computeStopPlan(maxSeconds, monthRemainingSeconds)
+      stopPlanRef.current = plan
+      setStopPlan(plan)
       mediaRecorder.start(1000)
       startedAtRef.current = Date.now()
       setAudioFile(null)
@@ -222,7 +251,7 @@ export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
   }
 
   // Temps restant avant l'arrêt automatique réel (marge comprise)
-  const remaining = stopAtSeconds - elapsed
+  const remaining = stopPlan.atSeconds - elapsed
 
   if (unsupportedReason) {
     return (
@@ -249,7 +278,8 @@ export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
           </ol>
           <button
             onClick={startRecording}
-            style={{ padding: '13px 26px', borderRadius: '12px', border: 'none', fontFamily: "'Manrope', sans-serif", fontSize: '15px', fontWeight: 700, cursor: 'pointer', background: '#10b981', color: '#fff', boxShadow: '0 8px 24px rgba(16,185,129,0.4)' }}
+            disabled={monthExhausted}
+            style={{ padding: '13px 26px', borderRadius: '12px', border: 'none', fontFamily: "'Manrope', sans-serif", fontSize: '15px', fontWeight: 700, cursor: monthExhausted ? 'not-allowed' : 'pointer', background: monthExhausted ? 'rgba(16,185,129,0.4)' : '#10b981', color: '#fff', boxShadow: monthExhausted ? 'none' : '0 8px 24px rgba(16,185,129,0.4)' }}
           >
             Démarrer l'enregistrement
           </button>
@@ -327,7 +357,8 @@ export default function Dictaphone({ onStarted, maxSeconds }: DictaphoneProps) {
           {uploaded && (
             <button
               onClick={startRecording}
-              style={{ marginTop: '14px', background: 'transparent', border: 'none', color: '#34d399', fontSize: '14px', fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: "'Manrope', sans-serif" }}
+              disabled={monthExhausted}
+              style={{ marginTop: '14px', background: 'transparent', border: 'none', color: monthExhausted ? '#6b7280' : '#34d399', fontSize: '14px', fontWeight: 600, cursor: monthExhausted ? 'not-allowed' : 'pointer', padding: 0, fontFamily: "'Manrope', sans-serif" }}
             >
               Nouvel enregistrement
             </button>

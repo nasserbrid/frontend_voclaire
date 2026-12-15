@@ -33,6 +33,7 @@ export default function PolitiqueConfidentialitePage() {
             <li><strong style={{ color: '#f9fafb' }}>Fichiers audio</strong> : traités pour transcription, stockés sur Cloudflare R2 (Europe occidentale). Supprimés à la demande.</li>
             <li><strong style={{ color: '#f9fafb' }}>Transcriptions</strong> : texte généré, nom de fichier, durée, date de création</li>
             <li><strong style={{ color: '#f9fafb' }}>Paiement</strong> : géré intégralement par Stripe. Aucune donnée bancaire n'est stockée par voclaire.</li>
+            <li><strong style={{ color: '#f9fafb' }}>Usage et métier</strong> : après votre inscription, nous vous demandons à quoi vous sert voclaire et quel est votre métier. Vous pouvez ne pas répondre. Vos réponses nous permettent de vous envoyer des conseils adaptés.</li>
           </ul>
         </section>
 
@@ -101,6 +102,31 @@ export default function PolitiqueConfidentialitePage() {
                 <td style={tdStyle}><strong style={{ color: '#f9fafb' }}>Stripe</strong></td>
                 <td style={tdStyle}>Paiement</td>
                 <td style={tdStyle}>États-Unis (certifié PCI DSS, clauses types UE)</td>
+              </tr>
+              <tr>
+                <td style={tdStyle}><strong style={{ color: '#f9fafb' }}>PostHog</strong></td>
+                <td style={tdStyle}>Statistiques d'usage</td>
+                <td style={tdStyle}>UE</td>
+              </tr>
+              <tr>
+                <td style={tdStyle}><strong style={{ color: '#f9fafb' }}>Sentry</strong></td>
+                <td style={tdStyle}>Suivi des erreurs</td>
+                <td style={tdStyle}>UE</td>
+              </tr>
+              <tr>
+                <td style={tdStyle}><strong style={{ color: '#f9fafb' }}>Netlify</strong></td>
+                <td style={tdStyle}>Hébergement du site</td>
+                <td style={tdStyle}>États-Unis</td>
+              </tr>
+              <tr>
+                <td style={tdStyle}><strong style={{ color: '#f9fafb' }}>Google</strong></td>
+                <td style={tdStyle}>Envoi des emails</td>
+                <td style={tdStyle}>États-Unis</td>
+              </tr>
+              <tr>
+                <td style={tdStyle}><strong style={{ color: '#f9fafb' }}>Better Stack</strong></td>
+                <td style={tdStyle}>Journaux techniques</td>
+                <td style={tdStyle}>UE</td>
               </tr>
               <tr>
                 <td style={{ ...tdStyle, borderBottom: 'none' }}><strong style={{ color: '#f9fafb' }}>OVH</strong></td>
