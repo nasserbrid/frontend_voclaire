@@ -33,9 +33,9 @@ export default function CguPage() {
           </ul>
           <p style={{ fontWeight: 600, color: '#f9fafb', margin: '0 0 6px' }}>Plan Pro (9,99 €/mois ou 95,88 €/an)</p>
           <ul style={{ paddingLeft: '20px', lineHeight: 1.8, margin: 0 }}>
-            <li>Transcription illimitée sans quota mensuel</li>
-            <li>Améliorations LLM illimitées</li>
-            <li>Modèle IA calibré pour le français</li>
+            <li>Enregistrement de réunion : sans limite mensuelle, 3 h maximum par réunion</li>
+            <li>Transcription de fichiers audio : sans limite</li>
+            <li>Résumés et corrections sans limite</li>
             <li>Export DOCX / PDF / PPTX structurés (titre, introduction, points clés, conclusion)</li>
           </ul>
         </section>

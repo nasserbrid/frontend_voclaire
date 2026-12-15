@@ -1,12 +1,14 @@
 // Textes et messages d'erreur du dictaphone (espace de travail + démo de la landing).
 // Règle : on n'affiche jamais le message technique du navigateur à l'utilisateur.
 
-// Aide affichée sous « Démarrer l'enregistrement ».
+// Aide affichée au-dessus du bouton « Démarrer l'enregistrement » (démo de la landing et espace de travail).
 // On ne cite pas le libellé exact de la case à cocher : il change selon la version de Chrome/Edge.
+export const RECORDING_INTRO = 'Sur ordinateur, avec Chrome ou Edge :'
+
 export const RECORDING_STEPS: string[] = [
-  "Cliquez sur Démarrer.",
-  "Choisissez l'onglet de votre réunion.",
-  'Activez le son, puis cliquez sur Partager.',
+  "Cliquez sur « Démarrer l'enregistrement ».",
+  "Choisissez l'onglet de la réunion (ou l'écran entier pour une application), son activé.",
+  'Cliquez sur « Partager ».',
 ]
 
 // Partage validé mais sans piste audio (son non activé dans la fenêtre de partage).
