@@ -5,6 +5,7 @@ import SttForm from '../components/SttForm'
 import Dictaphone from '../components/Dictaphone'
 import TermsModal from '../components/TermsModal'
 import DiarizedTranscript from '../components/DiarizedTranscript'
+import CollapsibleText from '../components/CollapsibleText'
 import OnboardingChat from '../components/OnboardingChat'
 import FirstSteps from '../components/FirstSteps'
 import OnboardingQuestion from '../components/OnboardingQuestion'
@@ -495,14 +496,16 @@ export default function AppPage() {
                       </p>
                     )}
 
-                    {t.status === 'done' && t.segments && t.segments.length > 0 && (
-                      <DiarizedTranscript segments={t.segments} />
-                    )}
-
-                    {t.status === 'done' && (!t.segments || t.segments.length === 0) && (
-                      <p style={{ fontSize: '14px', color: '#9ca3af', margin: 0, lineHeight: 1.6, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-                        {t.text}
-                      </p>
+                    {t.status === 'done' && (
+                      <CollapsibleText expandLabel="Afficher toute la transcription" scrollTargetId={`transcription-${t.id}`}>
+                        {t.segments && t.segments.length > 0 ? (
+                          <DiarizedTranscript segments={t.segments} />
+                        ) : (
+                          <p style={{ fontSize: '14px', color: '#9ca3af', margin: 0, lineHeight: 1.6 }}>
+                            {t.text}
+                          </p>
+                        )}
+                      </CollapsibleText>
                     )}
 
                     {t.improved_text && t.improved_text.trim() !== '' && (
@@ -510,9 +513,11 @@ export default function AppPage() {
                         <div style={{ fontSize: '11px', color: '#34d399', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '6px' }}>
                           Texte amélioré
                         </div>
-                        <p style={{ fontSize: '14px', color: '#d1fae5', margin: 0, lineHeight: 1.6 }}>
-                          {t.improved_text}
-                        </p>
+                        <CollapsibleText expandLabel="Afficher tout le texte" scrollTargetId={`transcription-${t.id}`}>
+                          <p style={{ fontSize: '14px', color: '#d1fae5', margin: 0, lineHeight: 1.6 }}>
+                            {t.improved_text}
+                          </p>
+                        </CollapsibleText>
                         <button
                           onClick={() => handleDownload(t, 'docx', 'improved')}
                           disabled={isDownloading}
@@ -528,22 +533,24 @@ export default function AppPage() {
                         <div style={{ fontSize: '11px', color: '#34d399', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '10px' }}>
                           Réunion structurée
                         </div>
-                        <h3 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '15px', color: '#d1fae5', margin: '0 0 8px' }}>
-                          {t.structured_content.titre}
-                        </h3>
-                        <p style={{ fontSize: '14px', color: '#a7f3d0', margin: '0 0 10px', lineHeight: 1.6 }}>
-                          {t.structured_content.introduction}
-                        </p>
-                        <ol style={{ margin: '0 0 10px', paddingLeft: '18px' }}>
-                          {t.structured_content.points.map((point, i) => (
-                            <li key={i} style={{ fontSize: '14px', color: '#d1fae5', lineHeight: 1.6, marginBottom: '4px' }}>
-                              {point}
-                            </li>
-                          ))}
-                        </ol>
-                        <p style={{ fontSize: '14px', color: '#a7f3d0', margin: 0, lineHeight: 1.6 }}>
-                          {t.structured_content.conclusion}
-                        </p>
+                        <CollapsibleText expandLabel="Afficher tout le texte" scrollTargetId={`transcription-${t.id}`}>
+                          <h3 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '15px', color: '#d1fae5', margin: '0 0 8px' }}>
+                            {t.structured_content.titre}
+                          </h3>
+                          <p style={{ fontSize: '14px', color: '#a7f3d0', margin: '0 0 10px', lineHeight: 1.6 }}>
+                            {t.structured_content.introduction}
+                          </p>
+                          <ol style={{ margin: '0 0 10px', paddingLeft: '18px' }}>
+                            {t.structured_content.points.map((point, i) => (
+                              <li key={i} style={{ fontSize: '14px', color: '#d1fae5', lineHeight: 1.6, marginBottom: '4px' }}>
+                                {point}
+                              </li>
+                            ))}
+                          </ol>
+                          <p style={{ fontSize: '14px', color: '#a7f3d0', margin: 0, lineHeight: 1.6 }}>
+                            {t.structured_content.conclusion}
+                          </p>
+                        </CollapsibleText>
                       </div>
                     )}
 
