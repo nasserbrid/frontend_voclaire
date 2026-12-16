@@ -16,7 +16,7 @@ export default function PolitiqueConfidentialitePage() {
         <h1 style={{ fontFamily: "'Sora', sans-serif", fontWeight: 700, fontSize: '34px', color: '#34d399', margin: '0 0 8px' }}>
           Politique de confidentialité
         </h1>
-        <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '48px' }}>Dernière mise à jour : 30 juin 2026</p>
+        <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '48px' }}>Dernière mise à jour : 16 décembre 2026</p>
 
         <section style={{ marginBottom: '36px' }}>
           <h2 style={h2}>1. Responsable du traitement</h2>
@@ -34,6 +34,7 @@ export default function PolitiqueConfidentialitePage() {
             <li><strong style={{ color: '#f9fafb' }}>Transcriptions</strong> : texte généré, nom de fichier, durée, date de création</li>
             <li><strong style={{ color: '#f9fafb' }}>Paiement</strong> : géré intégralement par Stripe. Aucune donnée bancaire n'est stockée par voclaire.</li>
             <li><strong style={{ color: '#f9fafb' }}>Usage et métier</strong> : après votre inscription, nous vous demandons à quoi vous sert voclaire et quel est votre métier. Vous pouvez ne pas répondre. Vos réponses nous permettent de vous envoyer des conseils adaptés.</li>
+            <li><strong style={{ color: '#f9fafb' }}>Emails de conseils</strong> : après votre inscription, nous pouvons vous envoyer jusqu'à 2 emails de conseils. Chaque email contient un lien pour ne plus les recevoir.</li>
           </ul>
         </section>
 
@@ -54,6 +55,14 @@ export default function PolitiqueConfidentialitePage() {
               <tr>
                 <td style={tdStyle}>Gestion des abonnements Pro</td>
                 <td style={tdStyle}>Exécution du contrat</td>
+              </tr>
+              <tr>
+                <td style={tdStyle}>Emails de conseils après l'inscription</td>
+                <td style={tdStyle}>Intérêt légitime (vous pouvez vous y opposer à tout moment avec le lien présent dans chaque email)</td>
+              </tr>
+              <tr>
+                <td style={tdStyle}>Questions facultatives sur l'usage et le métier</td>
+                <td style={tdStyle}>Consentement (vous pouvez ne pas répondre)</td>
               </tr>
               <tr>
                 <td style={{ ...tdStyle, borderBottom: 'none' }}>Preuve d'acceptation des CGU</td>
